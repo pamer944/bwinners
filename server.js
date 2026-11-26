@@ -37,6 +37,11 @@ let manualLock = false;   // force locked regardless of schedule
 let forceOpen = false;    // force open, overriding tonight's schedule lock
 let lastDailySweepDate = '';
 
+// Per-tab claim cooldown: if a tab asks again within this window, it gets
+// back the SAME number it was just given (prevents double-number requests).
+const CLAIM_COOLDOWN_MS = 20 * 1000;
+const lastClaimByTab = new Map(); // tabId -> { phone, password, at }
+
 function isPoolTimeLocked(hour, minute) {
     const currentMinutes = (Number(hour) * 60) + Number(minute);
     return currentMinutes >= POOL_LOCK_START_MINUTES || currentMinutes < POOL_UNLOCK_MINUTES;
@@ -334,15 +339,33 @@ async function setupPool(name, base, store, alertsTable) {
                 });
             }
 
+            // 20-second cooldown: if this tab already got a number within the
+            // last 20s and hasn't logged out, hand back the SAME number
+            // instead of claiming a second one.
+            const nowTs = Date.now();
+            const prev = lastClaimByTab.get(tabId);
+            if (prev && (nowTs - prev.at) < CLAIM_COOLDOWN_MS) {
+                return res.json({
+                    success: true,
+                    phone: prev.phone,
+                    password: prev.password
+                });
+            }
+
             const { hour, minute } = getZambiaTime();
 
             const claimed = await store.reLoginForTab(
                 tabId,
-                Date.now(),
+                nowTs,
                 pad(hour) + ':' + pad(minute)
             );
 
             if (claimed) {
+                lastClaimByTab.set(tabId, {
+                    phone: claimed.phone,
+                    password: claimed.password,
+                    at: nowTs
+                });
                 return res.json({
                     success: true,
                     phone: claimed.phone,
@@ -378,6 +401,12 @@ async function setupPool(name, base, store, alertsTable) {
                     inUseSince: null,
                     tabId: null
                 });
+
+                // Clear any cooldown cache holding this number so the next
+                // request gets a fresh number even if it's within 20s.
+                for (const [tid, c] of lastClaimByTab) {
+                    if (c.phone === phone) lastClaimByTab.delete(tid);
+                }
 
                 return res.json({ success: true });
             }
