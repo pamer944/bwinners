@@ -42,6 +42,17 @@ let lastDailySweepDate = '';
 const CLAIM_COOLDOWN_MS = 20 * 1000;
 const lastClaimByTab = new Map(); // tabId -> { phone, password, at }
 
+// Per-tab serialization: two near-simultaneous requests from the same tab
+// must run one after another, so the second sees the number the first claimed
+// (and the 20s cooldown returns the same number instead of a second one).
+const tabChains = new Map(); // tabId -> Promise
+function runForTab(tabId, fn) {
+    const prev = tabChains.get(tabId) || Promise.resolve();
+    const result = prev.then(fn, fn); // run after the previous op, success or fail
+    tabChains.set(tabId, result.then(() => {}, () => {}));
+    return result;
+}
+
 function isPoolTimeLocked(hour, minute) {
     const currentMinutes = (Number(hour) * 60) + Number(minute);
     return currentMinutes >= POOL_LOCK_START_MINUTES || currentMinutes < POOL_UNLOCK_MINUTES;
@@ -348,37 +359,43 @@ async function setupPool(name, base, store, alertsTable) {
                 });
             }
 
-            // 20-second cooldown: if this tab already got a number within the
-            // last 20s and hasn't logged out, hand back the SAME number
-            // instead of claiming a second one.
-            const nowTs = Date.now();
-            const prev = lastClaimByTab.get(tabId);
-            if (prev && (nowTs - prev.at) < CLAIM_COOLDOWN_MS) {
+            // Serialize per tab so concurrent requests can't both slip past
+            // the cooldown check before either records its claim.
+            const result = await runForTab(tabId, async () => {
+                const nowTs = Date.now();
+
+                // 20-second cooldown: if this tab already got a number within
+                // the last 20s and hasn't logged out, hand back the SAME one.
+                const prev = lastClaimByTab.get(tabId);
+                if (prev && (nowTs - prev.at) < CLAIM_COOLDOWN_MS) {
+                    return { phone: prev.phone, password: prev.password };
+                }
+
+                const { hour, minute } = getZambiaTime();
+
+                const claimed = await store.reLoginForTab(
+                    tabId,
+                    nowTs,
+                    pad(hour) + ':' + pad(minute)
+                );
+
+                if (claimed) {
+                    lastClaimByTab.set(tabId, {
+                        phone: claimed.phone,
+                        password: claimed.password,
+                        at: nowTs
+                    });
+                    return { phone: claimed.phone, password: claimed.password };
+                }
+
+                return null;
+            });
+
+            if (result) {
                 return res.json({
                     success: true,
-                    phone: prev.phone,
-                    password: prev.password
-                });
-            }
-
-            const { hour, minute } = getZambiaTime();
-
-            const claimed = await store.reLoginForTab(
-                tabId,
-                nowTs,
-                pad(hour) + ':' + pad(minute)
-            );
-
-            if (claimed) {
-                lastClaimByTab.set(tabId, {
-                    phone: claimed.phone,
-                    password: claimed.password,
-                    at: nowTs
-                });
-                return res.json({
-                    success: true,
-                    phone: claimed.phone,
-                    password: claimed.password
+                    phone: result.phone,
+                    password: result.password
                 });
             }
 
