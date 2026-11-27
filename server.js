@@ -26,7 +26,7 @@ function pad(n) {
     return String(n).padStart(2, '0');
 }
 
-const HEARTBEAT_SILENCE_TIMEOUT_MS = 3 * 60 * 60 * 1000;
+const HEARTBEAT_SILENCE_TIMEOUT_MS = 40 * 60 * 1000; // 40 minutes of no heartbeat -> logged out / waiting
 
 // BWINNERS pool schedule: locked from 22:00 until 14:00 Zambia time.
 const POOL_LOCK_START_MINUTES = 22 * 60;
@@ -193,20 +193,29 @@ async function setupPool(name, base, store, alertsTable) {
             const now = Date.now();
 
             for (const acc of accounts) {
+                // Silent for 40 min -> treat as logged out and move to the
+                // 24h waiting list. Measure from the last heartbeat, or from
+                // when the account was taken if it never sent one.
+                const ref = acc.lastHeartbeat || acc.inUseSince;
                 if (
                     acc.status === 'IN-USE' &&
                     !acc.logoutTime &&
-                    acc.lastHeartbeat &&
-                    now - acc.lastHeartbeat > HEARTBEAT_SILENCE_TIMEOUT_MS
+                    ref &&
+                    now - ref > HEARTBEAT_SILENCE_TIMEOUT_MS
                 ) {
                     const { hour, minute } = getZambiaTime();
 
                     await store.updateAccount(acc.phone, {
                         logoutTime: Date.now(),
-                        logoutTimeStr: pad(hour) + ':' + pad(minute) + ' (3h no heartbeat)',
+                        logoutTimeStr: pad(hour) + ':' + pad(minute) + ' (40min no heartbeat)',
                         inUseSince: null,
                         tabId: null
                     });
+
+                    // Clear any cooldown cache holding this number.
+                    for (const [tid, c] of lastClaimByTab) {
+                        if (c.phone === acc.phone) lastClaimByTab.delete(tid);
+                    }
                 }
             }
         } catch (e) {
@@ -394,6 +403,18 @@ async function setupPool(name, base, store, alertsTable) {
             const account = accounts.find(a => a.phone === phone);
 
             if (account) {
+                // Only stamp a logout time if the account is actually active.
+                // If it already has a logoutTime (already in the 24h waiting
+                // state, e.g. from the 23:00 sweep or an earlier logout), a
+                // repeat/stale report the next day must NOT reset the timer.
+                if (account.logoutTime) {
+                    // Already waiting - acknowledge without touching the timer.
+                    for (const [tid, c] of lastClaimByTab) {
+                        if (c.phone === phone) lastClaimByTab.delete(tid);
+                    }
+                    return res.json({ success: true, alreadyWaiting: true });
+                }
+
                 await store.updateAccount(phone, {
                     logoutTime: Date.now(),
                     logoutTimeStr: logoutTime,
