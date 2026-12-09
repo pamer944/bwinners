@@ -1449,11 +1449,6 @@ body{font-family:sans-serif;background:#04060a;min-height:100vh;display:flex;ali
     </div>
 </div>
 
-<div class="tabs">
-    <a href="/" class="tab ${base ? '' : 'tab-on'}">Mwos</a>
-    <a href="/gsb" class="tab ${base ? 'tab-on' : ''}">GSB</a>
-</div>
-
 <div class="boxes">
     <div class="box ${poolLocked ? 'box-free locked-box' : 'box-free'}" id="free-box">
         <div class="bl ${poolLocked ? 'c-locked' : 'c-free'}" id="free-label">${poolLocked ? '&#128274; Locked' : '&#10003; Free'}</div>
