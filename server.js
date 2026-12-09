@@ -16,10 +16,10 @@ app.use((req, res, next) => {
 });
 
 // Each pool module registers its own routes under its base path.
-const registerMwosGsb = require('./pool-mwosgsb');
-const registerBwinners = require('./pool-bwinners');
-const registerHotgames = require('./pool-hotgames');
-const registerBetpawa = require('./pool-betpawa');
+const registerMwosGsb = require('./poolmwosgsb');
+const registerBwinners = require('./poolbwinner');
+const registerHotgames = require('./poolhotgames');
+const registerBetpawa = require('./poolbetpawa');
 
 const SITES = [
     { name: 'Mwos',     path: '/mwos',     color: '#3b82f6' },
