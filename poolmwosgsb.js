@@ -15,13 +15,13 @@ function pad(n) {
     return String(n).padStart(2, '0');
 }
 
-function checkLockStatus(hour, minute, freeCount) {
+function checkLockStatus(hour, minute, freeCount, lockHour) {
     const t = hour * 60 + minute;
 
     const inWindow = (start, end) =>
         start <= end ? (t >= start && t < end) : (t >= start || t < end);
 
-    const lockStart = LOCK_HOUR * 60 + LOCK_MINUTE;
+    const lockStart = (lockHour != null ? lockHour : LOCK_HOUR) * 60 + LOCK_MINUTE;
     const lockEnd = UNLOCK_HOUR * 60 + UNLOCK_MINUTE;
     const isTimeLocked = inWindow(lockStart, lockEnd);
 
@@ -137,13 +137,16 @@ async function setupPool(name, base, store, alertsTable) {
     let manualLock = false;
     let timeLocked = false;
 
+    // Per-pool lock start: Mwos locks at 23:00, others at the shared LOCK_HOUR.
+    const lockStartHour = (name === 'Mwos') ? 23 : LOCK_HOUR;
+
     function applyLockState(isTimeLocked) {
         timeLocked = isTimeLocked;
         const shouldLock = isTimeLocked || manualLock;
 
         if (shouldLock) {
             const reason = isTimeLocked
-                ? 'Locked at 20:00. Unlocks at 04:00.'
+                ? ('Locked at ' + pad(lockStartHour) + ':00. Unlocks at ' + pad(UNLOCK_HOUR) + ':00.')
                 : 'Locked manually.';
 
             if (!poolLocked || poolLockedReason !== reason) {
@@ -248,7 +251,7 @@ async function setupPool(name, base, store, alertsTable) {
     setInterval(async () => {
         try {
             const { hour, minute } = getZambiaTime();
-            const { shouldLock } = checkLockStatus(hour, minute, 0);
+            const { shouldLock } = checkLockStatus(hour, minute, 0, lockStartHour);
             applyLockState(shouldLock);
         } catch (e) {
             console.error('lock-check error:', e);
@@ -663,7 +666,7 @@ async function setupPool(name, base, store, alertsTable) {
             manualLock = typeof lock === 'boolean' ? lock : !manualLock;
 
             const { hour, minute } = getZambiaTime();
-            applyLockState(checkLockStatus(hour, minute, 0).shouldLock);
+            applyLockState(checkLockStatus(hour, minute, 0, lockStartHour).shouldLock);
 
             res.json({
                 success: true,
@@ -1722,9 +1725,14 @@ body{font-family:sans-serif;background:#04060a;min-height:100vh;display:flex;ali
         }, 3000);
     }
 
+    // Remember the PIN: enter it once; next time only the phone is needed.
+    var PIN_KEY = 'poolPin_${base}';
+    (function(){ try { var sp = localStorage.getItem(PIN_KEY); if (sp) { var pe = document.getElementById('inp-pass'); if (pe && !pe.value) pe.value = sp; } } catch(e){} })();
+
     document.getElementById('add-btn').addEventListener('click', function() {
         var phone = document.getElementById('inp-phone').value.trim();
         var password = document.getElementById('inp-pass').value.trim();
+        if (password) { try { localStorage.setItem(PIN_KEY, password); } catch(e){} }
 
         if (!phone || !password) {
             showMsg('Phone and password required', false);
@@ -1755,7 +1763,7 @@ body{font-family:sans-serif;background:#04060a;min-height:100vh;display:flex;ali
             if (d.success) {
                 showMsg('Account ' + phone + ' added!', true);
                 document.getElementById('inp-phone').value = '';
-                document.getElementById('inp-pass').value = '';
+                document.getElementById('inp-phone').focus();
                 refreshStats();
             } else {
                 showMsg(d.error || 'Error', false);
@@ -2205,7 +2213,7 @@ body{font-family:sans-serif;background:#04060a;min-height:100vh;display:flex;ali
     // Startup lock check for this pool
 
     const { hour, minute } = getZambiaTime();
-    applyLockState(checkLockStatus(hour, minute, 0).shouldLock);
+    applyLockState(checkLockStatus(hour, minute, 0, lockStartHour).shouldLock);
 }
 
     await setupPool('Mwos', '/mwos', mwos, 'mwos_alerts');
