@@ -1,16 +1,16 @@
 {
-  "name": "bwinners-location-4",
+  "name": "all-sites-pool-manager",
   "version": "1.0.0",
-  "description": "BWINNERS Location 4 Account Pool Manager",
+  "description": "Unified login pool manager for Mwos, GSB, Betpawa, HOTGAMES and BWINNERS",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.21.2",
-    "pg": "^8.13.1"
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18"
   }
 }
