@@ -770,6 +770,22 @@ updateCD();
         }
     });
 
+    // Return a bad-password number to the free pool (and drop it from the invalid list).
+    app.post(base + '/return-bad-password', async (req, res) => {
+        try {
+            const { phone, newPhone } = req.body || {};
+            if (!phone) return res.json({ success: false, error: 'Phone required.' });
+            const bad = (await store.getBadPasswordAccounts()).find(a => a.phone === phone);
+            if (!bad) return res.json({ success: false, error: 'Not found.' });
+            const target = (newPhone && /^[0-9]{9}$/.test(newPhone)) ? newPhone : phone;
+            try { await store.addAccount(target, bad.password); } catch (e) {}
+            await store.removeBadPasswordAccount(phone);
+            res.json({ success: true });
+        } catch (e) {
+            res.status(500).json({ success: false, error: 'Server error' });
+        }
+    });
+
     app.get(base + '/view/bad', async (req, res) => {
         try {
             const list = await store.getBadPasswordAccounts();
@@ -778,10 +794,11 @@ updateCD();
                 `<div class="row" data-phone="${r.phone}">
                     <div class="rn">${i + 1}.</div>
                     <div class="ri">
-                        <div class="rp">${r.phone}</div>
+                        <input class="rp rp-edit" value="${r.phone}" inputmode="numeric" style="background:#161b22;border:1px solid #30363d;color:#e6edf3;padding:4px 8px;border-radius:6px;font-size:14px;width:130px;outline:none">
                         <div class="rs">${r.password}</div>
                         ${r.reportedAt ? `<div class="rt">Reported: ${r.reportedAt}</div>` : ''}
                     </div>
+                    <button class="rb" style="background:#0d2a1a;border-color:#1f5c38;color:#3fb950;margin-right:6px" onclick="returnBad('${r.phone}')">Return</button>
                     <button class="rb" onclick="store.removeAccount('${r.phone}')">Remove</button>
                 </div>`
             ).join('') || '<div class="empty">No accounts</div>';
@@ -915,6 +932,26 @@ function closeModal() {
     removing = false;
     document.getElementById('modal').style.display = 'none';
     document.getElementById('pin').value = '';
+}
+
+async function returnBad(phone) {
+    var row0 = Array.from(document.querySelectorAll('.row')).find(x => x.dataset.phone === phone);
+    var inp0 = row0 ? row0.querySelector('.rp-edit') : null;
+    var newPhone = (inp0 ? inp0.value : phone).replace(/[^0-9]/g, '');
+    if (newPhone.length !== 9) { alert('Number must be 9 digits.'); return; }
+    if (!confirm('Return ' + newPhone + ' to free accounts?')) return;
+    try {
+        const r = await fetch('${basePath}/return-bad-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: phone, newPhone: newPhone })
+        });
+        const d = await r.json();
+        if (d.success) {
+            const row = Array.from(document.querySelectorAll('.row')).find(x => x.dataset.phone === phone);
+            if (row) row.remove();
+        } else { alert(d.error || 'Could not return.'); }
+    } catch (e) { alert('Connection error.'); }
 }
 
 async function confirmRemove() {
@@ -1207,9 +1244,14 @@ body{font-family:sans-serif;background:#04060a;min-height:100vh;display:flex;ali
         setTimeout(function() { el.style.display = 'none'; }, 3000);
     }
 
+    // Remember the PIN: enter it once; next time only the phone is needed.
+    var PIN_KEY = 'poolPin_${base}';
+    (function(){ try { var sp = localStorage.getItem(PIN_KEY); if (sp) { var pe = document.getElementById('inp-pass'); if (pe && !pe.value) pe.value = sp; } } catch(e){} })();
+
     document.getElementById('add-btn').addEventListener('click', function() {
         var phone = document.getElementById('inp-phone').value.trim();
         var password = document.getElementById('inp-pass').value.trim();
+        if (password) { try { localStorage.setItem(PIN_KEY, password); } catch(e){} }
 
         if (!phone || !password) {
             showMsg('Phone and password required', false);
@@ -1233,7 +1275,7 @@ body{font-family:sans-serif;background:#04060a;min-height:100vh;display:flex;ali
             if (d.success) {
                 showMsg('Account added successfully', true);
                 document.getElementById('inp-phone').value = '';
-                document.getElementById('inp-pass').value = '';
+                document.getElementById('inp-phone').focus();
                 refreshStats();
             } else {
                 showMsg(d.error || 'Could not add account', false);
