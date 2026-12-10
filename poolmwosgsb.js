@@ -138,7 +138,7 @@ async function setupPool(name, base, store, alertsTable) {
     let timeLocked = false;
 
     // Per-pool lock start: Mwos locks at 23:00, others at the shared LOCK_HOUR.
-    const lockStartHour = (name === 'Mwos') ? 23 : LOCK_HOUR;
+    const lockStartHour = (name === 'Mwos') ? 0 : LOCK_HOUR;
 
     function applyLockState(isTimeLocked) {
         timeLocked = isTimeLocked;
