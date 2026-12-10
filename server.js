@@ -33,30 +33,36 @@ const SITES = [
 app.get('/all', async (req, res) => {
     try {
         const perPool = [];
-        const rowsArr = [];
-        let grand = 0;
+        const phoneMap = new Map(); // phone -> [{ pool, color }]  (same number across pools = one entry)
 
         for (const s of SITES) {
             let accts = [];
             try { accts = await s.store.getAccounts(); } catch (e) { accts = []; }
             perPool.push({ name: s.name, color: s.color, count: accts.length });
-            grand += accts.length;
-            accts.forEach(a => rowsArr.push({ phone: a.phone, pool: s.name, color: s.color, status: a.status }));
+            accts.forEach(a => {
+                if (!phoneMap.has(a.phone)) phoneMap.set(a.phone, []);
+                phoneMap.get(a.phone).push({ pool: s.name, color: s.color });
+            });
         }
 
-        rowsArr.sort((a, b) => String(a.phone).localeCompare(String(b.phone)));
+        const grand = phoneMap.size; // unique numbers only
 
         const breakdown = perPool.map(p =>
             `<div class="bd"><span class="dot" style="background:${p.color}"></span>${p.name}<span class="bc">${p.count}</span></div>`
         ).join('');
 
-        const rows = rowsArr.map((r, i) =>
-            `<div class="row" data-k="${r.phone} ${r.pool.toLowerCase()}">
+        const uniquePhones = Array.from(phoneMap.keys()).sort((a, b) => String(a).localeCompare(String(b)));
+
+        const rows = uniquePhones.map((phone, i) => {
+            const pools = phoneMap.get(phone);
+            const badges = pools.map(p => `<span style="color:${p.color}">${p.pool}</span>`).join(' ');
+            const key = phone + ' ' + pools.map(p => p.pool.toLowerCase()).join(' ');
+            return `<div class="row" data-k="${key}">
                 <div class="rn">${i + 1}.</div>
-                <div class="rp">${r.phone}</div>
-                <div class="rpool" style="color:${r.color}">${r.pool}</div>
-             </div>`
-        ).join('') || '<div class="empty">No numbers yet</div>';
+                <div class="rp">${phone}</div>
+                <div class="rpool">${badges}</div>
+             </div>`;
+        }).join('') || '<div class="empty">No numbers yet</div>';
 
         res.send(`<!DOCTYPE html>
 <html>
@@ -83,7 +89,7 @@ body{background:#04060a;color:#e6edf3;font-family:-apple-system,Segoe UI,Roboto,
 .row:last-child{border-bottom:none}
 .rn{font-size:11px;color:#4b5563;width:34px}
 .rp{flex:1;font-size:15px;font-weight:500}
-.rpool{font-size:11px;font-weight:700}
+.rpool{font-size:11px;font-weight:700;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;text-align:right}
 .empty{padding:40px;text-align:center;color:#4b5563}
 .hidden{display:none}
 </style>
