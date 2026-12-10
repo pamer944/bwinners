@@ -135,6 +135,7 @@ async function setupPool(name, base, store, alertsTable) {
     let poolLocked = false;
     let poolLockedReason = '';
     let manualLock = false;
+    let manualOpen = false; // manual unlock that overrides the time-lock window
     let timeLocked = false;
 
     // Per-pool lock start: Mwos locks at 23:00, others at the shared LOCK_HOUR.
@@ -142,7 +143,14 @@ async function setupPool(name, base, store, alertsTable) {
 
     function applyLockState(isTimeLocked) {
         timeLocked = isTimeLocked;
-        const shouldLock = isTimeLocked || manualLock;
+
+        // Manual override only matters during a time-lock window.
+        // Once the window passes, clear it so the next schedule still locks.
+        if (!isTimeLocked) manualOpen = false;
+
+        // Manual lock always locks. Otherwise a manual unlock (manualOpen)
+        // forces the pool open even inside the 00:00-04:00 window.
+        const shouldLock = manualLock || (isTimeLocked && !manualOpen);
 
         if (shouldLock) {
             const reason = isTimeLocked
@@ -644,6 +652,7 @@ async function setupPool(name, base, store, alertsTable) {
             poolLocked = false;
             poolLockedReason = '';
             manualLock = false;
+            manualOpen = false;
 
             res.json({ success: true });
 
@@ -663,7 +672,11 @@ async function setupPool(name, base, store, alertsTable) {
                 });
             }
 
-            manualLock = typeof lock === 'boolean' ? lock : !manualLock;
+            const wantLock = typeof lock === 'boolean' ? lock : !manualLock;
+            manualLock = wantLock;
+            // Locking clears any open-override; unlocking sets it so the pool
+            // opens even during the 00:00-04:00 time-lock window.
+            manualOpen = !wantLock;
 
             const { hour, minute } = getZambiaTime();
             applyLockState(checkLockStatus(hour, minute, 0, lockStartHour).shouldLock);
