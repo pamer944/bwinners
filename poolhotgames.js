@@ -696,6 +696,7 @@ updateHB();
                         <div class="rs" id="cd-${i}">calculating...</div>
                         ${r.logoutTimeStr ? `<div class="rn2">${r.logoutTimeStr}</div>` : ''}
                     </div>
+                    <button class="retbtn" onclick="returnNum('${r.phone}', this)">Return</button>
                 </div>`
             ).join('') || '<div class="empty">No accounts</div>';
 
@@ -722,6 +723,8 @@ body{font-family:sans-serif;background:#04060a;padding:20px;min-height:100vh}
 .rs{font-size:11px;color:#fbbf24;margin-top:3px}
 .empty{padding:40px;text-align:center;color:#4b5563;font-size:13px}
 .hidden{display:none}
+.retbtn{background:#0d2a1a;border:1px solid #1f5c38;color:#3fb950;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.retbtn:disabled{opacity:.5;cursor:default}
 </style>
 </head>
 <body>
@@ -759,6 +762,31 @@ function filterRows(q) {
         r.classList.toggle('hidden', q !== '' && !r.dataset.phone.includes(q));
     });
 }
+async function returnNum(phone, btn) {
+    if (!confirm('Return ' + phone + ' to free accounts now?')) return;
+    btn.disabled = true;
+    btn.textContent = 'Returning...';
+    try {
+        const resp = await fetch('${base}/return-account', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: phone })
+        });
+        const d = await resp.json();
+        if (d.success) {
+            const row = btn.closest('.row');
+            if (row) row.remove();
+        } else {
+            btn.disabled = false;
+            btn.textContent = 'Return';
+            alert(d.error || 'Could not return the number.');
+        }
+    } catch (e) {
+        btn.disabled = false;
+        btn.textContent = 'Return';
+        alert('Network error.');
+    }
+}
 setInterval(updateCD, 1000);
 updateCD();
 </script>
@@ -767,6 +795,33 @@ updateCD();
 
         } catch (e) {
             res.status(500).send('Error');
+        }
+    });
+
+    // Return a waiting (in-use) account to the free pool immediately.
+    app.post(base + '/return-account', async (req, res) => {
+        try {
+            const { phone } = req.body || {};
+            if (!phone) return res.json({ success: false, error: 'Phone required.' });
+
+            const accounts = await store.getAccounts();
+            const account = accounts.find(a => a.phone === phone);
+            if (!account) return res.json({ success: false, error: 'Account not found.' });
+
+            await store.updateAccount(phone, {
+                status: 'FREE',
+                logoutTime: null,
+                logoutTimeStr: null,
+                lastHeartbeat: null,
+                inUseSince: null,
+                tabId: null,
+                freedAt: Date.now()
+            });
+
+            return res.json({ success: true });
+        } catch (e) {
+            console.error('return-account error:', e);
+            res.status(500).json({ success: false, error: 'Server error' });
         }
     });
 
